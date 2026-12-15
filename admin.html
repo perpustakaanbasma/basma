@@ -139,9 +139,18 @@ $('saveBook').onclick=async()=>{
     if(coverFile) coverUrl=await uploadCoverImage(coverFile,'book');
     else if(!coverUrl){await findCover(title,$('bookAuthor').value,$('bookISBN').value,'bookCoverUrl','bookCoverPreview','coverMsg');coverUrl=$('bookCoverUrl').value.trim();}
   }catch(err){msg('bookMsg','Gagal mengunggah sampul: '+(err.message||'Periksa Storage.'));return}
-  const row={title,author:$('bookAuthor').value.trim(),book_code:$('bookCode').value.trim()||null,category:$('bookCategory').value,cover_url:coverUrl||null};
-  // Setiap eksemplar disimpan sebagai satu baris agar total koleksi tetap terhitung pada katalog dan dashboard.
-  const rows=Array.from({length:quantity},()=>({...row}));
+  const baseCode=$('bookCode').value.trim() || ('BK-'+Date.now().toString(36).toUpperCase());
+  // Cari nomor terakhir untuk awalan kode ini agar kode eksemplar tidak pernah disalin sama.
+  const {data:usedCodes,error:codeError}=await db.from('books').select('book_code').like('book_code',baseCode+'-%');
+  if(codeError){msg('bookMsg','Tidak bisa memeriksa kode buku: '+codeError.message);return}
+  let nextNumber=1;
+  for(const item of (usedCodes||[])){
+    const match=String(item.book_code||'').match(new RegExp('^'+baseCode.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'-(\\d+)$'));
+    if(match) nextNumber=Math.max(nextNumber,Number(match[1])+1);
+  }
+  const row={title,author:$('bookAuthor').value.trim(),category:$('bookCategory').value,cover_url:coverUrl||null};
+  // Satu eksemplar = satu baris, dengan kode unik berurutan.
+  const rows=Array.from({length:quantity},(_,i)=>({...row,book_code:baseCode+'-'+String(nextNumber+i).padStart(2,'0')}));
   const {error}=await db.from('books').insert(rows);
   msg('bookMsg',error?`Gagal menyimpan ${quantity} eksemplar. ${error.message||'Periksa koneksi dan kolom tabel books.'}`:`Berhasil menambahkan ${quantity} eksemplar buku berjudul “${title}”.`);
   if(!error){['bookTitle','bookAuthor','bookCode','bookISBN','bookCoverUrl'].forEach(id=>$(id).value='');$('bookCoverFile').value='';$('bookQuantity').value='1';previewCover('bookCoverUrl','bookCoverPreview');$('bookCoverPreview').removeAttribute('src');$('bookCoverPreview').style.display='none';msg('coverMsg','')}
