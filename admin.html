@@ -13,7 +13,7 @@
   <section id="tab-dashboard" class="card"><div class="bar"><div><h2>Dashboard perpustakaan</h2><p class="muted">Ringkasan data yang tersimpan di sistem.</p></div><button id="refreshStats" class="secondary">Perbarui statistik</button></div><div class="statsGrid"><div class="statCard"><b id="statBooks">—</b><span>Total buku</span></div><div class="statCard"><b id="statActivities">—</b><span>Dokumentasi kegiatan</span></div><div class="statCard"><b id="statWorks">—</b><span>Karya pemustaka</span></div><div class="statCard"><b id="statReviews">—</b><span>Ulasan pembaca</span></div></div><p id="statsMsg" class="msg"></p></section>
 
   <section id="tab-reviews" class="card hidden"><h2>Ulasan &amp; rating</h2><p class="muted">Ulasan terbaru dari pengunjung katalog. Petugas dapat menghapus ulasan yang tidak sesuai.</p><div id="adminReviews">Memuat ulasan...</div></section>
- <section id="tab-books" class="card hidden"><h2>Tambah buku</h2><div class="grid"><div><label>Judul buku *</label><input id="bookTitle"></div><div><label>Pengarang</label><input id="bookAuthor"></div><div><label>Kode buku</label><input id="bookCode"></div><div><label>Jumlah eksemplar *</label><input id="bookQuantity" type="number" min="1" max="500" step="1" value="1" inputmode="numeric"><small class="muted">Jika memiliki 30 buku dengan judul sama, isi 30. Data akan ditambahkan sekaligus.</small></div><div><label>Kategori</label><select id="bookCategory"><option value="000 — Ilmu komputer, informasi & karya umum">000 — Ilmu komputer, informasi & karya umum</option><option value="100 — Filsafat & psikologi">100 — Filsafat & psikologi</option><option value="200 — Agama">200 — Agama</option><option value="300 — Ilmu pengetahuan sosial">300 — Ilmu pengetahuan sosial</option><option value="400 — Bahasa">400 — Bahasa</option><option value="500 — Sains">500 — Sains</option><option value="600 — Teknologi">600 — Teknologi</option><option value="700 — Kesenian & rekreasi">700 — Kesenian & rekreasi</option><option value="800 — Sastra">800 — Sastra</option><option value="900 — Sejarah & geografi">900 — Sejarah & geografi</option></select></div></div><label>ISBN (opsional)</label><input id="bookISBN" placeholder="Masukkan ISBN jika ada">
+ <section id="tab-books" class="card hidden"><h2>Tambah buku</h2><div class="grid"><div><label>Judul buku *</label><input id="bookTitle"></div><div><label>Pengarang</label><input id="bookAuthor"></div><div><label>Kode panggil / kode dasar (opsional)</label><input id="bookCode" placeholder="Contoh: 920.0598 Dwi A"><small class="muted">Setiap eksemplar akan mendapat akhiran kode unik otomatis agar tidak bentrok di database.</small></div><div><label>Jumlah eksemplar *</label><input id="bookQuantity" type="number" min="1" max="500" step="1" value="1" inputmode="numeric"><small class="muted">Jika memiliki 30 buku dengan judul sama, isi 30. Data akan ditambahkan sekaligus.</small></div><div><label>Kategori</label><select id="bookCategory"><option value="000 — Ilmu komputer, informasi & karya umum">000 — Ilmu komputer, informasi & karya umum</option><option value="100 — Filsafat & psikologi">100 — Filsafat & psikologi</option><option value="200 — Agama">200 — Agama</option><option value="300 — Ilmu pengetahuan sosial">300 — Ilmu pengetahuan sosial</option><option value="400 — Bahasa">400 — Bahasa</option><option value="500 — Sains">500 — Sains</option><option value="600 — Teknologi">600 — Teknologi</option><option value="700 — Kesenian & rekreasi">700 — Kesenian & rekreasi</option><option value="800 — Sastra">800 — Sastra</option><option value="900 — Sejarah & geografi">900 — Sejarah & geografi</option></select></div></div><label>ISBN (opsional)</label><input id="bookISBN" placeholder="Masukkan ISBN jika ada">
 <p class="muted">Sampul dicari otomatis setelah judul/pengarang diisi. Kamu juga bisa menekan tombol cari sampul.</p>
 <button type="button" class="secondary" id="findBookCover">Cari sampul otomatis</button><label>Atau unggah foto sampul dari HP</label><input id="bookCoverFile" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">Pilih foto sampul dari Galeri. Format JPG, PNG, atau WebP, maksimal 5 MB. Foto ini bisa menggantikan hasil pencarian yang kurang sesuai.</small><label>URL sampul (opsional, untuk tautan gambar)</label><input id="bookCoverUrl" placeholder="Boleh dikosongkan jika memakai pencarian atau unggah foto"><img id="bookCoverPreview" alt="Pratinjau sampul" style="display:none;max-width:130px;max-height:180px;object-fit:contain;border:1px solid #eee;border-radius:8px"><p id="coverMsg" class="msg"></p><button id="saveBook">Simpan buku</button><p id="bookMsg" class="msg"></p></section>
  
@@ -139,20 +139,21 @@ $('saveBook').onclick=async()=>{
     if(coverFile) coverUrl=await uploadCoverImage(coverFile,'book');
     else if(!coverUrl){await findCover(title,$('bookAuthor').value,$('bookISBN').value,'bookCoverUrl','bookCoverPreview','coverMsg');coverUrl=$('bookCoverUrl').value.trim();}
   }catch(err){msg('bookMsg','Gagal mengunggah sampul: '+(err.message||'Periksa Storage.'));return}
-  const baseCode=$('bookCode').value.trim() || ('BK-'+Date.now().toString(36).toUpperCase());
-  // Cari nomor terakhir untuk awalan kode ini agar kode eksemplar tidak pernah disalin sama.
-  const {data:usedCodes,error:codeError}=await db.from('books').select('book_code').like('book_code',baseCode+'-%');
-  if(codeError){msg('bookMsg','Tidak bisa memeriksa kode buku: '+codeError.message);return}
-  let nextNumber=1;
-  for(const item of (usedCodes||[])){
-    const match=String(item.book_code||'').match(new RegExp('^'+baseCode.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'-(\\d+)$'));
-    if(match) nextNumber=Math.max(nextNumber,Number(match[1])+1);
-  }
-  const row={title,author:$('bookAuthor').value.trim(),category:$('bookCategory').value,cover_url:coverUrl||null};
-  // Satu eksemplar = satu baris, dengan kode unik berurutan.
-  const rows=Array.from({length:quantity},(_,i)=>({...row,book_code:baseCode+'-'+String(nextNumber+i).padStart(2,'0')}));
+  const author=$('bookAuthor').value.trim();
+  const baseCode=$('bookCode').value.trim();
+  const category=$('bookCategory').value;
+  // book_code memiliki UNIQUE constraint. Buat kode berbeda untuk setiap eksemplar,
+  // sambil mempertahankan kode panggil yang dimasukkan petugas sebagai awalan.
+  const batchTag=Date.now().toString(36).toUpperCase();
+  const rows=Array.from({length:quantity},(_,i)=>({
+    title,
+    author,
+    book_code:`${baseCode||'GSKL'}-${batchTag}-${String(i+1).padStart(3,'0')}`,
+    category,
+    cover_url:coverUrl||null
+  }));
   const {error}=await db.from('books').insert(rows);
-  msg('bookMsg',error?`Gagal menyimpan ${quantity} eksemplar. ${error.message||'Periksa koneksi dan kolom tabel books.'}`:`Berhasil menambahkan ${quantity} eksemplar buku berjudul “${title}”.`);
+  msg('bookMsg',error?`Gagal menyimpan ${quantity} eksemplar. ${error.message||'Periksa koneksi dan kolom tabel books.'}`:`Berhasil menambahkan ${quantity} eksemplar buku berjudul “${title}”. Setiap eksemplar mendapat kode unik.`);
   if(!error){['bookTitle','bookAuthor','bookCode','bookISBN','bookCoverUrl'].forEach(id=>$(id).value='');$('bookCoverFile').value='';$('bookQuantity').value='1';previewCover('bookCoverUrl','bookCoverPreview');$('bookCoverPreview').removeAttribute('src');$('bookCoverPreview').style.display='none';msg('coverMsg','')}
 };
 
